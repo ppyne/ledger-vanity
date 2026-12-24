@@ -158,7 +158,11 @@ function main() {
         0
     ];
 
-    const index = 16777216;
+    const argument = process.argv[2] ?? "0";
+    const index = Number(argument);
+
+    if (!/^[0-9]+$/.test(argument) || !Number.isInteger(index) || index >= 0x80000000)
+        throw new Error("Usage: node test.cjs <index 0..2147483647>");
     const childPath = [...parentPath, index];
 
     const device = openLedger();
