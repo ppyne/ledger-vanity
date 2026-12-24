@@ -100,6 +100,68 @@ Always verify the complete displayed address before adding the account: wallet i
 
 Start with a testnet transaction if practical. Before depositing significant funds, confirm an incoming transfer and a small outgoing transfer signed by the Ledger on the intended network. The same EOA can be used on Ethereum and EVM-compatible networks, but balances and transaction fees are network-specific.
 
+## Vanity identicons (experimental)
+
+The separate `search-identicon.cjs` script searches the same public BIP32 branch for addresses whose **Ethereum Blockies** identicon resembles a predefined pixel-art motif. It uses a headless implementation of the [reference Blockies renderer](https://github.com/ethereum/blockies), with its original seeded pseudorandom algorithm, default 8×8 grid and generated palette. The display is derived from the actual address; the script does not recolor the resulting identicon. No additional npm dependencies are required.
+
+```sh
+node search-identicon.cjs --list
+node search-identicon.cjs heart 8
+node search-identicon.cjs face 8 --foreground blue
+node search-identicon.cjs cross 8 --background white --foreground '#970000'
+node search-identicon.cjs invader 8 --background black --foreground green
+```
+
+Available English pattern keywords:
+
+| Keyword | Motif |
+| --- | --- |
+| `face` | Smiling face |
+| `heart` | Heart |
+| `cross` | Cross |
+| `invader` | Retro pixel alien |
+| `diamond` | Diamond |
+| `star` | Star |
+| `skull` | Skull |
+| `flower` | Flower |
+| `hourglass` | Hourglass |
+| `shield` | Shield |
+| `robot` | Robot |
+| `stripes` | Stripes |
+
+| Option | Meaning | Default |
+| --- | --- | --- |
+| `--background COLOR` | Target background color | `white` |
+| `--foreground COLOR` | Target motif color | `red` for `heart`, `any` otherwise |
+| `--max-errors N` | Maximum mismatched mirrored pixel pairs (0–32) | `2` |
+| `--color-tolerance N` | Maximum mean RGB distance in either target region (0–255) | `40` |
+| `--min-contrast N` | Minimum target-color contrast (mean absolute channel difference; 1–255) | `90` |
+| `--start N` | Starting derivation index (inclusive) | `0` |
+| `--end N` | Ending derivation index (exclusive) | `2147483648` |
+| `--seed-case lower\|checksum` | Address representation used as the deterministic seed | `lower` |
+| `--no-color` | Print numeric palette indices rather than ANSI truecolor blocks | Off |
+
+Colors accept `white`, `black`, `red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink`, RGB hex (`#RRGGBB` or `RRGGBB`), or `any`. `any` allows the search to choose a target color from the generated palette. Shape comparisons use the nearest of the two target colors; color error is computed independently for foreground and background regions. Two mismatched mirrored pairs correspond to four pixels in the final 8×8 icon. A tolerance of zero asks for exact target colors and may make a match extremely unlikely.
+
+The search prints increasingly good candidates (their actual ANSI-rendered icon, address, path, shape and color errors). It stops on the first candidate satisfying both thresholds. If the range is exhausted or interrupted, the best observed candidate is printed; this is not necessarily a qualifying match. More permissive settings can make a first experiment faster:
+
+```sh
+node search-identicon.cjs heart 8 --max-errors 4 --color-tolerance 65
+```
+
+Use Ctrl+C to stop. Index bounds select a specific half-open interval for manual partitioning; they do not implement automatic checkpoints. Run with fewer workers if another search is already consuming CPU resources.
+
+To reproduce the identicon of any known address without connecting the Ledger (replace the example address with the one to inspect):
+
+```sh
+node search-identicon.cjs --inspect 0x0000000000000000000000000000000000000000
+node --test identicon-test.cjs
+```
+
+The address is seeded in lowercase by default. Some renderers use a checksummed address, a different identicon algorithm, icon size, or palette, so **a Blockies match is not guaranteed to appear the same in Rabby, MetaMask, BaseScan, or other interfaces**. Use `--seed-case checksum` only when the intended renderer uses that representation. Confirm the appearance in the desired interface. Never rely on an identicon alone to authenticate a recipient; always verify the full address on the hardware display.
+
+The headless renderer was compared against the reference implementation for 500 deterministic sample addresses; seven offline unit tests cover patterns, a reference fixture, CSS HSL conversion, scoring, and input validation. The new Ledger-connected search has not yet been hardware-tested.
+
 ## How it works
 
 The fixed parent path is `m/44'/60'/0'/0`. The Ethereum application returns the parent public key and 32-byte chain code through the `GET ETH PUBLIC KEY` APDU (`E0 02`) over USB HID.
@@ -136,6 +198,8 @@ These are probabilistic estimates for ordinary, non-excluded prefixes, assuming 
 | File | Purpose |
 | --- | --- |
 | `search.cjs` | Parallel public-only prefix search |
+| `search-identicon.cjs` | Parallel public-only Blockies motif and color search |
+| `identicon-test.cjs` | Offline tests for identicon rendering and scoring |
 | `test.cjs` | Ledger HID/APDU helpers and local/device address comparison |
 | `sign-test.cjs` | Hardware address and personal-message signature verification |
 | `package.json` / `package-lock.json` | Dependencies and reproducible installation |
