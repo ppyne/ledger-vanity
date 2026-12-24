@@ -97,7 +97,7 @@ function exchange(device, apdu) {
 }
 
 // GET ETH PUBLIC KEY: E0 02.
-// No signing commands are implemented.
+// This command retrieves public data only.
 function getAddress(device, path, display, chainCode) {
     const data = Buffer.alloc(1 + 4 * path.length);
 
@@ -207,7 +207,11 @@ function main() {
         0
     ];
 
-    const index = 15718077;
+    const argument = process.argv[2] ?? "0";
+    const index = Number(argument);
+
+    if (!/^[0-9]+$/.test(argument) || !Number.isInteger(index) || index >= 0x80000000)
+        throw new Error("Usage: node sign-test.cjs <index 0..2147483647>");
     const childPath = [...parentPath, index];
 
     const device = openLedger();
@@ -268,8 +272,7 @@ function main() {
 	    verified ? "SIGNATURE: VALID" : "SIGNATURE: INVALID"
 	);
 
-	if (!verified)
-	    process.exitCode = 1;
+        if (!verified)
             process.exitCode = 1;
 
     } finally {
