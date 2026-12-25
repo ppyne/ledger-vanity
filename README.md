@@ -179,11 +179,32 @@ open results-identicons/inspect/lower
 
 Replace both values with those from your search result. This offline mode does not verify the relationship between the address and the supplied derivation index; use `test.cjs` or `sign-test.cjs` for hardware verification. To match a checksum-seeded search, also pass `--seed-case checksum`.
 
+### Generate an ordinary address and its identicon
+
+No vanity search is required to derive an ordinary Ethereum address. With the Ledger connected and its Ethereum application open, run:
+
+```sh
+node test.cjs 0
+```
+
+This retrieves and verifies the address at `m/44'/60'/0'/0/0`. Use `node test.cjs 1`, `node test.cjs 2`, etc. for subsequent indices on the same BIP44 branch. The addresses are deterministic; check that a chosen index is not already in use.
+
+To generate its 48×48 PNG, copy the verified address from the output, then run:
+
+```sh
+node search-identicon.cjs --inspect <address> --index 0
+open results-identicons/inspect/lower  # macOS
+```
+
+Replace `<address>` with the full `0x` address (without angle brackets), and `0` with the actual BIP32 index if different. If the address is already known, the PNG can be generated entirely offline without a connected Ledger. The supplied index is recorded in the filename, not independently verified in inspect mode.
+
+The first address uses the same path in BIP44 and Ledger Live modes; subsequent Ledger Live accounts typically increment the hardened account component instead of the final index. This tool currently uses the fixed parent `m/44'/60'/0'/0`.
+
 Repeated exports of the same address/index/seed-case to the same folder replace the identical image. No xpub, chain code, or private key is written to the gallery.
 
 The address is seeded in lowercase by default. Some renderers use a checksummed address, a different identicon algorithm, icon size, or palette, so **a Blockies match is not guaranteed to appear the same in Rabby, MetaMask, BaseScan, or other interfaces**. Use `--seed-case checksum` only when the intended renderer uses that representation. Confirm the appearance in the desired interface. Never rely on an identicon alone to authenticate a recipient; always verify the full address on the hardware display.
 
-The headless renderer was compared against the reference implementation for 500 deterministic sample addresses; nine offline unit tests cover patterns, a reference fixture, CSS HSL conversion, scoring, input validation, and PNG output. The new Ledger-connected search has not yet been hardware-tested.
+The headless renderer was compared against the reference implementation for 500 deterministic sample addresses; nine offline unit tests cover patterns, a reference fixture, CSS HSL conversion, scoring, input validation, and PNG output. An identicon search has also been tested successfully with a Ledger Flex. PNG encoding and offline export have been tested locally; PNG export during a Ledger-connected search has not yet been independently verified.
 
 ## How it works
 
