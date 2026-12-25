@@ -143,7 +143,7 @@ Available English pattern keywords:
 
 Colors accept `white`, `black`, `red`, `blue`, `green`, `yellow`, `purple`, `orange`, `pink`, RGB hex (`#RRGGBB` or `RRGGBB`), or `any`. `any` allows the search to choose a target color from the generated palette. Shape comparisons use the nearest of the two target colors; color error is computed independently for foreground and background regions. Two mismatched mirrored pairs correspond to four pixels in the final 8×8 icon. A tolerance of zero asks for exact target colors and may make a match extremely unlikely.
 
-The search prints increasingly good candidates (their actual ANSI-rendered icon, address, path, shape and color errors). It stops on the first candidate satisfying both thresholds. If the range is exhausted or interrupted, the best observed candidate is printed; this is not necessarily a qualifying match. More permissive settings can make a first experiment faster:
+The search prints increasingly good candidates (their actual ANSI-rendered icon, address, path, shape and color errors). Each reported best candidate and the final match is also saved automatically as a 48×48 RGB PNG. It stops on the first candidate satisfying both thresholds. If the range is exhausted or interrupted, the best observed candidate is printed; this is not necessarily a qualifying match. More permissive settings can make a first experiment faster:
 
 ```sh
 node search-identicon.cjs heart 8 --max-errors 4 --color-tolerance 65
@@ -158,9 +158,32 @@ node search-identicon.cjs --inspect 0x0000000000000000000000000000000000000000
 node --test identicon-test.cjs
 ```
 
+### PNG gallery
+
+Every new global best candidate and the final matching address is exported locally as a lossless, unscaled-color PNG. The 8×8 Blockies pixels are rendered as 6×6 solid squares, without interpolation or recoloring. No additional npm package is required.
+
+Files are stored in `results-identicons/<pattern>/<seed-case>/` relative to the current directory. For example, a candidate at index `12345` has a filename of the form `<address>__m-44h-60h-0h-0-12345.png` (`h` denotes a hardened path component; slashes are replaced with hyphens). The existing `results*` rule in `.gitignore` excludes these galleries from Git. Keep them private if you do not want to associate your addresses and derivation paths publicly.
+
+On macOS, open the gallery in Finder:
+
+```sh
+open results-identicons/heart/lower
+```
+
+You can also regenerate the exact PNG of a previously found address without a Ledger by supplying its index:
+
+```sh
+node search-identicon.cjs --inspect 0x0000000000000000000000000000000000000000 --index 12345
+open results-identicons/inspect/lower
+```
+
+Replace both values with those from your search result. This offline mode does not verify the relationship between the address and the supplied derivation index; use `test.cjs` or `sign-test.cjs` for hardware verification. To match a checksum-seeded search, also pass `--seed-case checksum`.
+
+Repeated exports of the same address/index/seed-case to the same folder replace the identical image. No xpub, chain code, or private key is written to the gallery.
+
 The address is seeded in lowercase by default. Some renderers use a checksummed address, a different identicon algorithm, icon size, or palette, so **a Blockies match is not guaranteed to appear the same in Rabby, MetaMask, BaseScan, or other interfaces**. Use `--seed-case checksum` only when the intended renderer uses that representation. Confirm the appearance in the desired interface. Never rely on an identicon alone to authenticate a recipient; always verify the full address on the hardware display.
 
-The headless renderer was compared against the reference implementation for 500 deterministic sample addresses; seven offline unit tests cover patterns, a reference fixture, CSS HSL conversion, scoring, and input validation. The new Ledger-connected search has not yet been hardware-tested.
+The headless renderer was compared against the reference implementation for 500 deterministic sample addresses; nine offline unit tests cover patterns, a reference fixture, CSS HSL conversion, scoring, input validation, and PNG output. The new Ledger-connected search has not yet been hardware-tested.
 
 ## How it works
 
