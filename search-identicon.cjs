@@ -126,7 +126,7 @@ function number(value, name, min, max) {
 function help() {
     console.log("Usage: node search-identicon.cjs <pattern> [threads] [options]\n" +
         "       node search-identicon.cjs --list\n" +
-        "       node search-identicon.cjs --inspect <address> [--seed-case lower|checksum] [--no-color]\n" +
+        "       node search-identicon.cjs --inspect <address> [--seed-case lower|checksum] [--no-color] [--index N]\n" +
         "Patterns: " + Object.keys(PATTERNS).join(", ") + "\n" +
         "Options:\n" +
         "  --background COLOR      white by default; hex, named color or any\n" +
@@ -182,10 +182,74 @@ function seedAddress(address,mode) {
     const lower=address.toLowerCase();
     return mode==="checksum"?require("ethers").getAddress(lower):lower;
 }
+// PNG output uses only built-in Node.js modules. Each source pixel is 6x6.
+function crc32(bytes) {
+    let crc = 0xffffffff;
+    for (const byte of bytes) {
+        crc ^= byte;
+        for (let bit = 0; bit < 8; bit++)
+            crc = (crc >>> 1) ^ ((crc & 1) ? 0xedb88320 : 0);
+    }
+    return (crc ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+    const body = Buffer.concat([Buffer.from(type, "ascii"), data]);
+    const length = Buffer.alloc(4), checksum = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    checksum.writeUInt32BE(crc32(body));
+    return Buffer.concat([length, body, checksum]);
+}
+function encodePng(icon) {
+    const {deflateSync} = require("node:zlib");
+    const size = 48, scale = 6, stride = size*3+1;
+    const raw = Buffer.alloc(size*stride);
+    for (let y=0;y<size;y++) {
+        const row = Math.floor(y/scale)*4;
+        for (let x=0;x<size;x++) {
+            const col = Math.floor(x/scale);
+            const rgb = icon.palette[icon.half[row+Math.min(col,7-col)]];
+            const offset = y*stride+1+x*3;
+            raw[offset]=rgb[0];raw[offset+1]=rgb[1];raw[offset+2]=rgb[2];
+        }
+    }
+    const header = Buffer.alloc(13);
+    header.writeUInt32BE(size,0);
+    header.writeUInt32BE(size,4);
+    header[8]=8; // Eight bits per channel.
+    header[9]=2; // RGB, no alpha.
+    return Buffer.concat([
+        Buffer.from([137,80,78,71,13,10,26,10]),
+        pngChunk("IHDR",header),
+        pngChunk("IDAT",deflateSync(raw)),
+        pngChunk("IEND",Buffer.alloc(0))
+    ]);
+}
+function savePng(icon,address,index,pattern,seedCase,root) {
+    const fs=require("node:fs"), path=require("node:path");
+    if (!/^0x[0-9a-fA-F]{40}$/.test(address) ||
+        !Number.isInteger(index) || index<0 || index>=LIMIT ||
+        !(Object.hasOwn(PATTERNS,pattern)||pattern==="inspect") ||
+        !["lower","checksum"].includes(seedCase))
+        throw new Error("Invalid PNG export metadata");
+    const directory=path.join(root??path.join(process.cwd(),"results-identicons"),pattern,seedCase);
+    fs.mkdirSync(directory,{recursive:true,mode:0o700});
+    // Encode hardened components with h; slash cannot be used in a filename.
+    const derivation=BASE_PATH.replace(/'/g,"h").replace(/\//g,"-")+"-"+index;
+    const file=path.join(directory,address+"__"+derivation+".png");
+    fs.writeFileSync(file,encodePng(icon),{mode:0o600});
+    return file;
+}
+
 function showResult(r,opts,label) {
     console.log("\n"+label+"\nAddress: "+r.address+"\nPath: "+BASE_PATH+"/"+r.index);
     console.log("Shape errors: "+r.errors+"/32 mirrored pairs | color error: "+r.colorError.toFixed(2)+"/255");
-    preview(blockies(seedAddress(r.address,opts.seedCase)),opts.noColor || !process.stdout.isTTY);
+    const icon=blockies(seedAddress(r.address,opts.seedCase));
+    preview(icon,opts.noColor || !process.stdout.isTTY);
+    try {
+        console.log("PNG: "+savePng(icon,r.address,r.index,opts.pattern,opts.seedCase));
+    } catch (err) {
+        console.error("PNG export failed: "+err.message);
+    }
 }
 function runWorker() {
     const {publicKey,chainCode,opts,offset}=workerData;
@@ -279,18 +343,24 @@ function main(args) {
     if(args[0]==="--inspect") {
         const address=args[1];
         if(!/^0x[0-9a-fA-F]{40}$/.test(address||""))throw new Error("Expected an Ethereum address");
-        let mode="lower",noColor=false;
+        let mode="lower",noColor=false,index=null;
         for(let i=2;i<args.length;i++) {
             if(args[i]==="--no-color")noColor=true;
             else if(args[i]==="--seed-case" && ["lower","checksum"].includes(args[i+1]))mode=args[++i];
+            else if(args[i]==="--index" && i+1<args.length)index=number(args[++i],"index",0,LIMIT-1);
             else throw new Error("Invalid inspect option: "+args[i]);
         }
-        preview(blockies(seedAddress(address,mode)),noColor||!process.stdout.isTTY);
+        const icon=blockies(seedAddress(address,mode));
+        preview(icon,noColor||!process.stdout.isTTY);
+        if(index!==null) {
+            console.log("Path (supplied, not hardware-verified): "+BASE_PATH+"/"+index);
+            console.log("PNG: "+savePng(icon,address,index,"inspect",mode));
+        }
         return;
     }
     runSearch(parseArgs(args));
 }
-module.exports={PATTERNS,blockies,hslRgb,halfPattern,scoreIcon,parseArgs,parseColor};
+module.exports={PATTERNS,blockies,hslRgb,halfPattern,scoreIcon,parseArgs,parseColor,encodePng,savePng};
 if(!isMainThread) runWorker();
 else if(require.main===module) {
     try {main(process.argv.slice(2));}
