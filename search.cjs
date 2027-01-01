@@ -21,18 +21,20 @@ const bip32 = BIP32Factory(ecc);
 
 const BASE_PATH = "m/44'/60'/0'/0";
 const LIMIT = 0x80000000;
-const RESERVED = "b2000000000000000000";
+const { parseSearchArgs, createPrefixMatcher } = require("./prefix.cjs");
 
 if (!isMainThread) {
     const {
         publicKey, chainCode,
-        prefix, start, step
+        prefix, caseSensitive, start, step
     } = workerData;
 
     const root = bip32.fromPublicKey(
         Buffer.from(publicKey, "hex"),
         Buffer.from(chainCode, "hex")
     );
+
+    const matchPrefix = createPrefixMatcher(prefix, caseSensitive, checksumAddress);
 
     let count = 0;
 
@@ -52,13 +54,14 @@ if (!isMainThread) {
 
         count++;
 
-        if (address.startsWith(prefix) &&
-            !address.startsWith(RESERVED)) {
+        const match = matchPrefix(address);
+
+        if (match !== null) {
 
             parentPort.postMessage({
                 found: true,
                 index: i,
-                address: checksumAddress("0x" + address)
+                address: match
             });
 
             break;
@@ -77,19 +80,9 @@ if (!isMainThread) {
     const { openLedger, getAddress } =
         require("./test.cjs");
 
-    const prefix = (process.argv[2] || "b20000")
-        .toLowerCase().replace(/^0x/, "");
-
-    const threads = Number(
-        process.argv[3] || os.availableParallelism()
+    const { prefix, threads, caseSensitive } = parseSearchArgs(
+        process.argv.slice(2), os.availableParallelism()
     );
-
-    if (!/^[0-9a-f]{1,40}$/.test(prefix) ||
-        prefix.startsWith(RESERVED) ||
-        !Number.isInteger(threads) ||
-        threads < 1 || threads > 128) {
-        throw new Error("Invalid prefix or thread count");
-    }
 
     const device = openLedger();
     let parent;
@@ -113,6 +106,7 @@ if (!isMainThread) {
     console.log("Public key retrieved.");
     console.log("You can now disconnect your Ledger.");
     console.log("Prefix: 0x" + prefix);
+    console.log("Case-sensitive:", caseSensitive ? "yes (EIP-55)" : "no");
     console.log("Threads:", threads);
 
     const workers = [];
@@ -150,7 +144,7 @@ if (!isMainThread) {
     for (let i = 0; i < threads; i++) {
         const worker = new Worker(__filename, {
             workerData: {
-                publicKey, chainCode, prefix,
+                publicKey, chainCode, prefix, caseSensitive,
                 start: i,
                 step: threads
             }

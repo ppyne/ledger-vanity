@@ -53,9 +53,10 @@ Alternatively, public users can clone via `https://github.com/ppyne/ledger-vanit
 node search.cjs c0ffee 8
 ```
 
-Syntax: `node search.cjs [prefix] [threads]`.
+Syntax: `node search.cjs [prefix] [threads] [--case-sensitive]`.
 
-- The prefix is hexadecimal, optionally preceded by `0x`, and case-insensitive.
+- The prefix is hexadecimal, optionally preceded by `0x` or `0X`, and case-insensitive by default.
+- `--case-sensitive` matches the exact capitalization of the EIP-55 checksummed address (excluding `0x`).
 - Defaults: `b20000` and the number of available CPU threads (1–128 supported).
 - Connect the Ledger and open its Ethereum app before starting.
 - Once the application reports `You can now disconnect your Ledger`, the search runs entirely on the host.
@@ -70,7 +71,14 @@ node search.cjs ac1d303 8
 caffeinate -i node search.cjs deadbeef 8  # macOS
 ```
 
-A vanity prefix does not guarantee a particular EIP-55 checksum capitalization. A `b20000` prefix also does not make an address a Base B20 token or contract; the search explicitly excludes addresses starting with `b2000000000000000000`.
+For an exact EIP-55 capitalization, use:
+
+```sh
+node search.cjs C0FFEE 8 --case-sensitive
+node search.cjs 0xDeAdBeEf 8 --case-sensitive
+```
+
+Without `--case-sensitive`, a vanity prefix does not guarantee a particular EIP-55 checksum capitalization. With the option enabled, every candidate is first filtered using its lowercase hexadecimal prefix; the checksum is computed only for hexadecimal matches. The resulting address is always printed in EIP-55 format. A `b20000` prefix also does not make an address a Base B20 token or contract; the search explicitly excludes addresses starting with `b2000000000000000000`.
 
 ### 2. Verify the address on the Ledger
 
@@ -206,6 +214,12 @@ The address is seeded in lowercase by default. Some renderers use a checksummed 
 
 The headless renderer was compared against the reference implementation for 500 deterministic sample addresses; nine offline unit tests cover patterns, a reference fixture, CSS HSL conversion, scoring, input validation, and PNG output. An identicon search has also been tested successfully with a Ledger Flex. PNG encoding and offline export have been tested locally; PNG export during a Ledger-connected search has not yet been independently verified.
 
+Run the offline prefix tests (no Ledger required):
+
+```sh
+node --test prefix-test.cjs
+```
+
 ## How it works
 
 The fixed parent path is `m/44'/60'/0'/0`. The Ethereum application returns the parent public key and 32-byte chain code through the `GET ETH PUBLIC KEY` APDU (`E0 02`) over USB HID.
@@ -225,7 +239,7 @@ A reference run with eight worker threads on an Apple M2 Max achieved about 47,4
 | 7 | 268,435,456 | 1 h 34 min | 99.97% |
 | 8 | 4,294,967,296 | 25 h 10 min | 39.35% |
 
-These are probabilistic estimates for ordinary, non-excluded prefixes, assuming approximately uniform addresses. Public BIP32 derivation is limited to 2^31 non-hardened child indices per parent; a complete scan of the current branch takes about 12 h 35 min at the reference rate. A match is not guaranteed. Searching longer prefixes may require exploring additional parent branches (not implemented).
+These are probabilistic estimates for ordinary, non-excluded, case-insensitive prefixes, assuming approximately uniform addresses. With `--case-sensitive`, each specified hexadecimal letter (a–f or A–F) adds approximately a factor of two to the expected trials, while digits do not change the probability. For a prefix of length n containing k letters, the expected trials are approximately 16^n × 2^k. For example, `C0FFEE` requires about 537 million trials on average, with about a 98.2% chance of at least one match in the existing branch. Public BIP32 derivation is limited to 2^31 non-hardened child indices per parent; a complete scan of the current branch takes about 12 h 35 min at the reference rate. A match is not guaranteed. Searching longer prefixes may require exploring additional parent branches (not implemented).
 
 ## Security and recovery
 
@@ -242,6 +256,8 @@ These are probabilistic estimates for ordinary, non-excluded prefixes, assuming 
 | File | Purpose |
 | --- | --- |
 | `search.cjs` | Parallel public-only prefix search |
+| `prefix.cjs` | Prefix argument parsing and EIP-55 matching |
+| `prefix-test.cjs` | Offline tests for case-sensitive and case-insensitive matching |
 | `search-identicon.cjs` | Parallel public-only Blockies motif and color search |
 | `identicon-test.cjs` | Offline tests for identicon rendering and scoring |
 | `test.cjs` | Ledger HID/APDU helpers and local/device address comparison |
