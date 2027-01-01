@@ -21,12 +21,13 @@ const bip32 = BIP32Factory(ecc);
 
 const BASE_PATH = "m/44'/60'/0'/0";
 const LIMIT = 0x80000000;
-const { parseSearchArgs, createPrefixMatcher } = require("./prefix.cjs");
+const { parseSearchArgs, createPrefixMatcher, createRegexMatcher } =
+    require("./prefix.cjs");
 
 if (!isMainThread) {
     const {
         publicKey, chainCode,
-        prefix, caseSensitive, start, step
+        prefix, caseSensitive, regex, start, step
     } = workerData;
 
     const root = bip32.fromPublicKey(
@@ -34,7 +35,9 @@ if (!isMainThread) {
         Buffer.from(chainCode, "hex")
     );
 
-    const matchPrefix = createPrefixMatcher(prefix, caseSensitive, checksumAddress);
+    const matchAddress = regex
+        ? createRegexMatcher(prefix, caseSensitive, checksumAddress)
+        : createPrefixMatcher(prefix, caseSensitive, checksumAddress);
 
     let count = 0;
 
@@ -54,7 +57,7 @@ if (!isMainThread) {
 
         count++;
 
-        const match = matchPrefix(address);
+        const match = matchAddress(address);
 
         if (match !== null) {
 
@@ -80,7 +83,7 @@ if (!isMainThread) {
     const { openLedger, getAddress } =
         require("./test.cjs");
 
-    const { prefix, threads, caseSensitive } = parseSearchArgs(
+    const { prefix, threads, caseSensitive, regex } = parseSearchArgs(
         process.argv.slice(2), os.availableParallelism()
     );
 
@@ -105,7 +108,10 @@ if (!isMainThread) {
 
     console.log("Public key retrieved.");
     console.log("You can now disconnect your Ledger.");
-    console.log("Prefix: 0x" + prefix);
+    if (regex)
+        console.log("Regex:", prefix);
+    else
+        console.log("Prefix: 0x" + prefix);
     console.log("Case-sensitive:", caseSensitive ? "yes (EIP-55)" : "no");
     console.log("Threads:", threads);
 
@@ -144,7 +150,7 @@ if (!isMainThread) {
     for (let i = 0; i < threads; i++) {
         const worker = new Worker(__filename, {
             workerData: {
-                publicKey, chainCode, prefix, caseSensitive,
+                publicKey, chainCode, prefix, caseSensitive, regex,
                 start: i,
                 step: threads
             }

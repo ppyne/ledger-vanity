@@ -2,13 +2,13 @@
 
 A multithreaded Ethereum vanity address generator for Ledger hardware wallets.
 
-Find a readable hexadecimal address prefix without generating, importing, or exporting a private key. The search derives ordinary externally owned accounts (EOAs) from a Ledger's existing hierarchical deterministic wallet using BIP32 public child-key derivation.
+Find a readable hexadecimal address prefix or regular-expression pattern without generating, importing, or exporting a private key. The search derives ordinary externally owned accounts (EOAs) from a Ledger's existing hierarchical deterministic wallet using BIP32 public child-key derivation.
 
 ## Features
 
 - Direct USB HID communication with the Ethereum app on a Ledger device (`node-hid`).
 - Public-only BIP32 derivation over secp256k1; no recovery phrase is requested.
-- Parallel search using Node.js worker threads.
+- Parallel prefix and regular-expression search using Node.js worker threads, with optional exact EIP-55 capitalization.
 - Local Keccak-256 address calculation and EIP-55 checksum formatting.
 - Independent hardware address verification and EIP-191 personal-message signature verification.
 - No RPC provider, API key, or network connection is required by the search scripts themselves.
@@ -53,7 +53,7 @@ Alternatively, public users can clone via `https://github.com/ppyne/ledger-vanit
 node search.cjs c0ffee 8
 ```
 
-Syntax: `node search.cjs [prefix] [threads] [--case-sensitive]`.
+Syntax: `node search.cjs [prefix|pattern] [threads] [--case-sensitive] [--regex]`.
 
 - The prefix is hexadecimal, optionally preceded by `0x` or `0X`, and case-insensitive by default.
 - `--case-sensitive` matches the exact capitalization of the EIP-55 checksummed address (excluding `0x`).
@@ -79,6 +79,25 @@ node search.cjs 0xDeAdBeEf 8 --case-sensitive
 ```
 
 Without `--case-sensitive`, a vanity prefix does not guarantee a particular EIP-55 checksum capitalization. With the option enabled, every candidate is first filtered using its lowercase hexadecimal prefix; the checksum is computed only for hexadecimal matches. The resulting address is always printed in EIP-55 format. A `b20000` prefix also does not make an address a Base B20 token or contract; the search explicitly excludes addresses starting with `b2000000000000000000`.
+
+#### Regular-expression search
+
+Use `--regex` to interpret the first argument as a JavaScript regular expression rather than a literal prefix. Quote patterns in the shell; do not include enclosing regex delimiters such as `/pattern/` or flags. The pattern is applied to the 40 hexadecimal characters of the address, **without** its `0x` prefix. It is case-insensitive by default; with `--case-sensitive` it is evaluated against the EIP-55 checksum capitalization.
+
+```sh
+node search.cjs '^dead.*beef$' 8 --regex
+node search.cjs '^DeAd.*BeEf$' 8 --regex --case-sensitive
+node search.cjs 'cafe$' 8 --regex
+node search.cjs '^(dead|beef)' 8 --regex
+node search.cjs '(.)\1{7}' 8 --regex
+node search.cjs '^([0-9a-f]{4})\1' 8 --regex
+```
+
+Here, `^` anchors the beginning, `$` the end, and `.*` matches any number of intervening characters. Unanchored patterns can match anywhere in an address. The last two examples search for eight identical consecutive characters and a repeated four-character prefix, respectively.
+
+Patterns are compiled once per worker. In case-insensitive mode, the checksum is computed only for matches. For exact-case regexes using only hexadecimal literals, dot, anchors and simple quantifiers, a safe case-insensitive prefilter avoids most checksum calculations for selective patterns. More complex case-sensitive expressions (including character classes, escapes or lookarounds) are evaluated directly against the checksummed address and may run slower. Avoid pathological regular expressions with excessive backtracking. The reserved address range is excluded in both modes.
+
+The pattern `^dead.*beef$` fixes eight hexadecimal positions: its approximate probability per address is 1/16^8, the same as an eight-character literal prefix. Within the fixed BIP32 branch, the chance of at least one match is about 39.35%. The exact-case variant `^DeAd.*BeEf$` fixes eight additional letter-case bits, making the approximate chance of a match in that branch only 0.195%.
 
 ### 2. Verify the address on the Ledger
 
@@ -214,7 +233,7 @@ The address is seeded in lowercase by default. Some renderers use a checksummed 
 
 The headless renderer was compared against the reference implementation for 500 deterministic sample addresses; nine offline unit tests cover patterns, a reference fixture, CSS HSL conversion, scoring, input validation, and PNG output. An identicon search has also been tested successfully with a Ledger Flex. PNG encoding and offline export have been tested locally; PNG export during a Ledger-connected search has not yet been independently verified.
 
-Run the offline prefix tests (no Ledger required):
+Run the offline prefix and regular-expression tests (no Ledger required):
 
 ```sh
 node --test prefix-test.cjs
@@ -255,9 +274,9 @@ These are probabilistic estimates for ordinary, non-excluded, case-insensitive p
 
 | File | Purpose |
 | --- | --- |
-| `search.cjs` | Parallel public-only prefix search |
-| `prefix.cjs` | Prefix argument parsing and EIP-55 matching |
-| `prefix-test.cjs` | Offline tests for case-sensitive and case-insensitive matching |
+| `search.cjs` | Parallel public-only prefix and regex search |
+| `prefix.cjs` | Prefix and regex argument parsing and EIP-55 matching |
+| `prefix-test.cjs` | Offline tests for prefix and regex matching in both case modes |
 | `search-identicon.cjs` | Parallel public-only Blockies motif and color search |
 | `identicon-test.cjs` | Offline tests for identicon rendering and scoring |
 | `test.cjs` | Ledger HID/APDU helpers and local/device address comparison |
